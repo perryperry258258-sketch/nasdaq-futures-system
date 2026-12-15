@@ -9,6 +9,7 @@ import { OOS_SEED } from "@/lib/oosSeed";
 import { upsertFromLiveSignal, loadSignalRecords } from "@/lib/signalLog";
 import { getNotificationPermission, requestNotificationPermission, showNotification, NotificationPermissionStatus } from "@/lib/notifications";
 import EconomicEventBanner from "@/components/EconomicEventBanner";
+import OrderCard from "@/components/OrderCard";
 
 // 首頁：即時訊號 + 策略驗證狀態。
 //
@@ -181,6 +182,9 @@ export default function HomePage() {
               </span>
             </div>
           </div>
+
+          {/* 下單卡：已突破等回踩 / 已回踩可進場 時才會出現 */}
+          <OrderCard signal={signal} />
 
           {/* 進度流程 */}
           <div className="rounded-2xl border border-border bg-panel p-4 mb-3">
