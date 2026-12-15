@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { LiveSignal } from "@/lib/retestEngine";
+import { loadSignalRecords } from "@/lib/signalLog";
 
 // 下單卡：把「已突破等回踩」「已回踩可進場」這兩個階段，直接整理成可以照著掛單的內容，
 // 不用自己在進度流程跟數值明細之間拼湊。
@@ -16,6 +17,7 @@ import type { LiveSignal } from "@/lib/retestEngine";
 
 const RISK_KEY = "nq_risk_usd_v1";
 const FILLS_KEY = "nq_my_fills_v1";
+const LIMIT_KEY = "nq_daily_limit_usd_v1";
 const DEFAULT_RISK_USD = 300;
 
 interface MyFill {
@@ -50,6 +52,8 @@ export default function OrderCard({ signal }: { signal: LiveSignal }) {
   const [riskUsd, setRiskUsd] = useState<string>(String(DEFAULT_RISK_USD));
   const [fillPrice, setFillPrice] = useState<string>("");
   const [fills, setFills] = useState<MyFill[]>([]);
+  const [dailyLimit, setDailyLimit] = useState<string>("");
+  const [todayLosses, setTodayLosses] = useState<number>(0);
 
   useEffect(() => {
     try {
@@ -58,7 +62,18 @@ export default function OrderCard({ signal }: { signal: LiveSignal }) {
     } catch {
       /* ignore */
     }
-    setFills(readFills());
+    try {
+      const l = localStorage.getItem(LIMIT_KEY);
+      if (l) setDailyLimit(l);
+    } catch {
+      /* ignore */
+    }
+    const f = readFills();
+    setFills(f);
+    // 今天（本機日期）我實際進場、且App紀錄為止損的筆數，用來估算今天已虧多少
+    const today = new Date().toDateString();
+    const recs = loadSignalRecords();
+    setTodayLosses(f.filter((x) => new Date(x.at).toDateString() === today && recs.find((r) => r.refTime === x.refTime)?.status === "LOSS").length);
   }, []);
 
   const active = signal.state === "WAIT_RETEST" || signal.state === "RETEST_CONFIRMED";
@@ -85,6 +100,19 @@ export default function OrderCard({ signal }: { signal: LiveSignal }) {
       /* ignore */
     }
   }
+
+  function saveLimit(v: string) {
+    setDailyLimit(v);
+    try {
+      localStorage.setItem(LIMIT_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const limitNum = Number(dailyLimit);
+  const estTodayLoss = todayLosses * (validRisk ? riskNum : 0);
+  const overLimit = Number.isFinite(limitNum) && limitNum > 0 && validRisk && estTodayLoss + lossAtStop > limitNum;
 
   function recordFill() {
     const p = Number(fillPrice);
@@ -166,6 +194,23 @@ export default function OrderCard({ signal }: { signal: LiveSignal }) {
             ) : (
               <div className="text-xs text-warn">這個風險金額連1口MNQ都超過（1口約虧 {usd(risk * 2)}），這筆建議不做。</div>
             )}
+          </div>
+        )}
+      </div>
+
+      <div className="mb-3">
+        <label className="text-xs text-subtext block mb-1">單日虧損上限（美元，選填）</label>
+        <input
+          type="number"
+          inputMode="decimal"
+          value={dailyLimit}
+          onChange={(e) => saveLimit(e.target.value)}
+          placeholder="例如 600"
+          className="w-full rounded-xl bg-panel2 border border-border px-3 py-2 text-sm numeric-safe"
+        />
+        {overLimit && (
+          <div className="mt-2 text-xs text-warn">
+            估計今天已虧約 {usd(estTodayLoss)}（我實際進場且止損的 {todayLosses} 筆 × 每筆風險），再碰到止損會超過上限，建議今天不做。
           </div>
         )}
       </div>

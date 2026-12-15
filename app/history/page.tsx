@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import FillReconcile from "@/components/FillReconcile";
 import { loadSignalRecords, auditSignalRecords, deleteSignalRecord, SignalRecord } from "@/lib/signalLog";
 
 // 【2026-09更新：改成以點數為主要顯示】原本畫面主要顯示R值，使用者實單交易後
@@ -173,6 +174,7 @@ export default function HistoryPage() {
             })}
         </div>
       )}
+      <FillReconcile />
     </main>
   );
 }
