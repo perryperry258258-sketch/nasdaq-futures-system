@@ -115,11 +115,13 @@ export function evaluateLiveSignal(
   // 2年回測完全不會遇到這個問題，因為回測資料本來就都是已經收盤的歷史K棒——
   // 這裡丟掉還沒真正收盤的最後一根，讓即時引擎看到的資料型態跟回測一致，
   // 沒有改變任何策略規則（Reference Candle/突破/回踩/Entry/SL/TP算法完全不動）。
-  const nowSec = Date.now() / 1000;
-  const candles5m =
-    candles5mRaw.length > 0 && candles5mRaw[candles5mRaw.length - 1].time + 300 > nowSec
-      ? candles5mRaw.slice(0, -1)
-      : candles5mRaw;
+  //
+  // 【2026-12修正：NQ資料源是有15-20分鐘延遲的Yahoo】原本只在「最後一根的開始時間
+  // +5分鐘 > 現在」才丟掉最後一根，但Yahoo延遲時，最後一根的時間早就過了5分鐘，
+  // 這個判斷永遠不成立，沒有丟掉，結果還沒定稿的K棒被當成已收盤，導致12/7、12/9
+  // 出現「A級進場訊號」之後又變「已過期」（回踩被抹掉）。這裡改成：有資料就一律
+  // 丟掉最後一根，確保回踩判斷只用已經走完的K棒。代價是訊號最多晚5分鐘出現。
+  const candles5m = candles5mRaw.length > 0 ? candles5mRaw.slice(0, -1) : candles5mRaw;
 
   const freshness = checkDataFreshness(candles5m);
   const base: LiveSignal = {
