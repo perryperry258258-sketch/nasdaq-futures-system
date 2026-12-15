@@ -121,6 +121,7 @@ export function evaluateLiveSignal(
   // 這個判斷永遠不成立，沒有丟掉，結果還沒定稿的K棒被當成已收盤，導致12/7、12/9
   // 出現「A級進場訊號」之後又變「已過期」（回踩被抹掉）。這裡改成：有資料就一律
   // 丟掉最後一根，確保回踩判斷只用已經走完的K棒。代價是訊號最多晚5分鐘出現。
+  const nowSec = Date.now() / 1000;
   const candles5m = candles5mRaw.length > 0 ? candles5mRaw.slice(0, -1) : candles5mRaw;
 
   const freshness = checkDataFreshness(candles5m);
