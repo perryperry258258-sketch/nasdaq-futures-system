@@ -9,6 +9,8 @@ import { OOS_SEED } from "@/lib/oosSeed";
 import { upsertFromLiveSignal, loadSignalRecords } from "@/lib/signalLog";
 import { getNotificationPermission, requestNotificationPermission, showNotification, NotificationPermissionStatus } from "@/lib/notifications";
 import EconomicEventBanner from "@/components/EconomicEventBanner";
+import OrderCard from "@/components/OrderCard";
+import NextAction from "@/components/NextAction";
 
 // 首頁：即時訊號 + 策略驗證狀態。
 //
@@ -169,6 +171,9 @@ export default function HomePage() {
       {/* 目前交易機會 */}
       {signal && info && (
         <div>
+          {/* 現在該做什麼：一行白話指令 */}
+          <NextAction signal={signal} />
+
           <div className={`rounded-2xl border p-4 mb-3 ${isActive ? "bg-bull/10 border-bull/30" : "bg-panel border-border"}`}>
             <div className="flex items-center justify-between">
               {signal.direction && (
@@ -181,6 +186,9 @@ export default function HomePage() {
               </span>
             </div>
           </div>
+
+          {/* 下單卡：已突破等回踩 / 已回踩可進場 時才會出現 */}
+          <OrderCard signal={signal} />
 
           {/* 進度流程 */}
           <div className="rounded-2xl border border-border bg-panel p-4 mb-3">
