@@ -3,9 +3,10 @@
 import { useState, Fragment } from "react";
 import { Candle } from "@/lib/yahooFutures";
 import { loadNqHistoricalCandles, NQ_HISTORY_INFO } from "@/lib/nqHistoricalData";
-import { runRetestStrategyBacktest, auditRetestStrategy, splitTrainValOOS, RetestStrategyReport, RetestTrade, ExitMode } from "@/lib/retestStrategyLab";
+import { runRetestStrategyBacktest, auditRetestStrategy, splitTrainValOOS, RetestStrategyReport, RetestTrade, ExitMode, FillMode } from "@/lib/retestStrategyLab";
 import { runBreakoutDirectBacktest, auditBreakoutStrategy, splitBreakoutTrainValOOS, BreakoutTrade } from "@/lib/breakoutStrategyLab";
 import { runMonteCarlo, MonteCarloResult } from "@/lib/monteCarlo";
+import { COMMISSION_USD_PER_SIDE, NQ_POINT_VALUE_USD, SLIPPAGE_TICKS_PER_SIDE } from "@/lib/futuresCost";
 
 // 正式回測頁——改版：原本每次都要呼叫Databento付費API（一次約$3.85美金），
 // 現在改成讀取內建的歷史快照（lib/nqHistoricalData.ts，2026-09買的那份5年資料），
@@ -43,6 +44,11 @@ const WINDOW_OPTIONS: { label: string; value: 30 | 60 | 90 | 120 }[] = [
 ];
 const ENGINE_TP = 1;
 const TOLERANCE_OPTIONS = [3, 5, 8, 10, 15, 20, 30, 40, 60, 87];
+const FILL_MODE_OPTIONS: { value: FillMode; label: string; hint: string }[] = [
+  { value: "limit", label: "真實限價（預設）", hint: "突破收盤確認後掛限價，價格須嚴格穿越才成交；成交當根不記止盈。" },
+  { value: "nextOpen", label: "收盤確認→次根開盤", hint: "回踩K棒收盤確認後，下一根開盤以市價進場（含滑價）。" },
+  { value: "idealized", label: "理想化（不可實現）", hint: "舊規則：容忍度內即視為以參考價成交，並用收盤結果事後刪單。不能當成可實現績效。" },
+];
 
 function RetestStrategyCard({ r }: { r: RetestStrategyReport }) {
   return (
@@ -84,10 +90,14 @@ function RetestStrategyCard({ r }: { r: RetestStrategyReport }) {
         <div className="text-[10px] text-subtext mb-1.5">真實點數（已扣手續費+滑價）・ R值僅供參考 {r.expectancy >= 0 ? "+" : ""}{r.expectancy.toFixed(2)}R / 最大回撤{r.maxDrawdownR.toFixed(2)}R</div>
         <div className="grid grid-cols-2 gap-2 text-center text-xs">
           <div>
-            <div className="text-subtext">總點數</div>
+            <div className="text-subtext">總點數／約當美元</div>
             <div className={`font-semibold numeric-safe ${r.totalPoints >= 0 ? "text-bull" : "text-bear"}`}>
               {r.totalPoints >= 0 ? "+" : ""}
-              {r.totalPoints.toFixed(0)}
+              {r.totalPoints.toFixed(0)}點
+              <span className="block text-[10px] font-normal">
+                {r.totalPoints * NQ_POINT_VALUE_USD >= 0 ? "+" : ""}
+                ${Math.round(r.totalPoints * NQ_POINT_VALUE_USD).toLocaleString("en-US")}
+              </span>
             </div>
           </div>
           <div>
@@ -172,6 +182,9 @@ export default function BacktestPage() {
   const [tolerance, setTolerance] = useState(5);
   const [mode, setMode] = useState<"retest" | "breakout">("retest");
   const [exitMode, setExitMode] = useState<ExitMode>("4h");
+  const [fillMode, setFillMode] = useState<FillMode>("limit");
+  const [commission, setCommission] = useState(String(COMMISSION_USD_PER_SIDE));
+  const [slippageTicks, setSlippageTicks] = useState(String(SLIPPAGE_TICKS_PER_SIDE));
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -197,14 +210,20 @@ export default function BacktestPage() {
         setProgress("");
         return;
       }
+      const commissionUsd = Number(commission);
+      const slip = Number(slippageTicks);
+      const cost = {
+        commissionUsdPerSide: Number.isFinite(commissionUsd) && commissionUsd >= 0 ? commissionUsd : COMMISSION_USD_PER_SIDE,
+        slippageTicks: Number.isFinite(slip) && slip >= 0 ? slip : SLIPPAGE_TICKS_PER_SIDE,
+      };
       setProgress(mode === "retest" ? "執行回踩策略回測中（4小時＋收盤兩個版本）…" : "執行突破直接進場回測中…");
       if (mode === "retest") {
-        const tradesA = runRetestStrategyBacktest("NQ", sliced, window, ENGINE_TP, 0.3, tolerance, "4h");
-        const tradesB = runRetestStrategyBacktest("NQ", sliced, window, ENGINE_TP, 0.3, tolerance, "close");
+        const tradesA = runRetestStrategyBacktest("NQ", sliced, window, ENGINE_TP, 0.3, tolerance, "4h", { fillMode, cost });
+        const tradesB = runRetestStrategyBacktest("NQ", sliced, window, ENGINE_TP, 0.3, tolerance, "close", { fillMode, cost });
         setTrades(tradesA);
         setTradesClose(tradesB);
       } else {
-        setTrades(runBreakoutDirectBacktest("NQ", sliced, window, ENGINE_TP));
+        setTrades(runBreakoutDirectBacktest("NQ", sliced, window, ENGINE_TP, { fillMode, cost }));
       }
     } catch (err) {
       setError((err as Error).message);
@@ -270,6 +289,7 @@ export default function BacktestPage() {
       tpMultiple: ENGINE_TP,
       retestTolerancePoints: tolerance,
       exitMode: mode === "retest" ? exitMode : null,
+      fillMode,
       computedAt: Date.now(),
       // 【新增】點數版摘要一起匯出，方便之後不用重跑就能對照真實點數
       totalPoints: oosReport.totalPoints,
@@ -305,6 +325,9 @@ export default function BacktestPage() {
         <h1 className="text-xl font-display font-bold tracking-tight">NQ 正式回測</h1>
         <div className="text-xs text-subtext mt-2 leading-relaxed">
           用內建的歷史快照（{NQ_HISTORY_INFO.boughtAt}向Databento購買，涵蓋5年），不用花錢、不用等分批抓取。快照不會自動更新，之後想涵蓋更新的資料要重新買一次。
+        </div>
+        <div className="mt-3 rounded-xl border border-warn/40 bg-warn/10 p-3 text-xs text-warn leading-relaxed">
+          回測不代表未來績效，已計手續費與滑價。
         </div>
       </header>
 
@@ -360,7 +383,53 @@ export default function BacktestPage() {
             ))}
           </select>
         </div>
-        {mode === "retest" && (
+        <div className="mb-3">
+          <label className="text-xs text-subtext mb-1 block">成交模式</label>
+          <select
+            value={fillMode}
+            onChange={(e) => setFillMode(e.target.value as FillMode)}
+            className="w-full bg-panel2 border border-border rounded-xl px-3 text-sm"
+            style={{ minHeight: 44 }}
+          >
+            {FILL_MODE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <div className="text-[10px] text-subtext mt-1.5 leading-relaxed">
+            {FILL_MODE_OPTIONS.find((o) => o.value === fillMode)?.hint}
+          </div>
+        </div>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <div>
+            <label className="text-xs text-subtext mb-1 block">手續費（美元／邊）</label>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step={0.1}
+              value={commission}
+              onChange={(e) => setCommission(e.target.value)}
+              className="w-full bg-panel2 border border-border rounded-xl px-3 text-sm"
+              style={{ minHeight: 44 }}
+            />
+          </div>
+          <div>
+            <label className="text-xs text-subtext mb-1 block">滑價（tick，市價／停損）</label>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step={1}
+              value={slippageTicks}
+              onChange={(e) => setSlippageTicks(e.target.value)}
+              className="w-full bg-panel2 border border-border rounded-xl px-3 text-sm"
+              style={{ minHeight: 44 }}
+            />
+          </div>
+        </div>
+        {mode === "retest" && fillMode !== "limit" && (
           <div className="mb-3">
             <label className="text-xs text-subtext mb-1 block">回踩容忍度（固定點數，不是百分比）</label>
             <select
@@ -371,10 +440,15 @@ export default function BacktestPage() {
             >
               {TOLERANCE_OPTIONS.map((t) => (
                 <option key={t} value={t}>
-                  {t}點{t === 5 ? "（目前即時引擎用這個）" : ""}
+                  {t}點{t === 5 ? "（次根開盤模式預設）" : ""}
                 </option>
               ))}
             </select>
+          </div>
+        )}
+        {mode === "retest" && fillMode === "limit" && (
+          <div className="text-[10px] text-subtext mb-3 leading-relaxed">
+            真實限價模式不使用回踩容忍度：價格必須嚴格穿越參考水平才成交。
           </div>
         )}
         <div className="mb-3">
@@ -402,6 +476,7 @@ export default function BacktestPage() {
       {exitCompare && (
         <div className="rounded-2xl border border-border bg-panel p-4 mb-4">
           <div className="text-sm font-semibold mb-1">平倉規則比較</div>
+          <div className="text-[10px] text-warn mb-2 leading-relaxed">回測不代表未來績效，已計手續費與滑價。</div>
           <div className="text-[10px] text-subtext mb-3 leading-relaxed">
             同一批訊號，只換「沒碰到止盈止損時何時平倉」：4小時（從突破起算）vs 抱到美東16:00收盤。勝率不含時間出場的單，所以主要看期望值、總點數跟最大回撤。
             {exitCompare.skipped > 0 && ` 回踩進場時已過美東16:00、收盤版沒有進場的訊號：${exitCompare.skipped}筆。`}

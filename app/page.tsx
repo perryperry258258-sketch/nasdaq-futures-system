@@ -18,7 +18,7 @@ import NextAction from "@/components/NextAction";
 // 只換了Candle的資料來源），接Yahoo免費資料。開頁自動檢查一次，之後每5分鐘自動重新
 // 檢查一次（背景輪詢，分頁還開著才會運作，跟通知的限制一樣）。
 //
-// 策略驗證狀態：讀 lib/oosSeed.ts 裡刻好的Databento 2年回測結果。
+// 策略驗證狀態：讀 lib/oosSeed.ts 裡依真實成交規則重算的樣本外結果。
 //
 // 【誠實揭露仍然保留】
 // - 樣本外段只有80筆，加總三段400筆，都來自「同一段2年歷史」，不保證未來市場環境
@@ -249,9 +249,10 @@ export default function HomePage() {
       {/* 策略驗證狀態 */}
       <div className="rounded-2xl border border-border bg-panel p-4 mb-4">
         <div className="text-xs text-subtext mb-2">策略驗證狀態</div>
-        <div className="text-sm font-semibold text-bull mb-3">
+        <div className={`text-sm font-semibold mb-3 ${s.verdict === "PASSED" ? "text-bull" : s.verdict === "INSUFFICIENT" ? "text-warn" : "text-bear"}`}>
           {s.verdict === "PASSED" ? "已通過樣本外驗證" : s.verdict === "INSUFFICIENT" ? "樣本不足" : "未通過樣本外驗證"}
         </div>
+        <div className="text-[10px] text-subtext mb-2 leading-relaxed">回測不代表未來績效，已計手續費與滑價。數字來自真實限價成交規則。</div>
         <div className="grid grid-cols-4 gap-2 text-center text-xs">
           <div>
             <div className="text-subtext">樣本</div>
@@ -263,7 +264,10 @@ export default function HomePage() {
           </div>
           <div>
             <div className="text-subtext">期望值</div>
-            <div className="font-semibold numeric-safe text-bull">+{s.expectancy.toFixed(2)}R</div>
+            <div className={`font-semibold numeric-safe ${s.expectancy >= 0 ? "text-bull" : "text-bear"}`}>
+              {s.expectancy >= 0 ? "+" : ""}
+              {s.expectancy.toFixed(2)}R
+            </div>
           </div>
           <div>
             <div className="text-subtext">最大回撤</div>

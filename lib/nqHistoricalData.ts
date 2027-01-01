@@ -14,9 +14,8 @@ import { Candle } from "./yahooFutures";
 //   的正常現象，不是資料錯誤。
 // - 原始1分鐘CSV有298MB，處理成5分鐘K棒後仍有17MB多，檔案裡每筆資料用精簡陣列格式
 //   [time, open, high, low, close, volume]，不是物件，減少檔案大小、加快讀取。
-// - 只排除了週末，沒有排除美股國定假日（跟lib/usMarketHolidays.ts不同步）——
-//   假日照樣會有資料進來算，因為NQ期貨假日通常還是有交易（只是量很低），這點跟
-//   即時引擎（會排除假日）不完全一致，是這份快照回測的已知簡化。
+// - 快照本身含週末以外的交易日資料。回測與即時引擎會再用 lib/usMarketHolidays.ts
+//   排除NYSE全天休市日（2021–2027），因為策略綁定美股09:30開盤。
 
 let cachedCandles: Candle[] | null = null;
 

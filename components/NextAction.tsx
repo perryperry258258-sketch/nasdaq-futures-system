@@ -88,12 +88,12 @@ export default function NextAction({ signal }: { signal: LiveSignal }) {
     case "WAIT_RETEST":
       tone = "info";
       title = `已突破（${dirText}），等回踩`;
-      detail = `可以先掛限價單 ${entry}。5分K收盤回到區間內就取消，不追單。`;
+      detail = `可以先掛限價單 ${entry}。價格必須嚴格穿越才算成交；沒穿越就不成交，不追單。`;
       break;
     case "RETEST_CONFIRMED":
       tone = "bull";
-      title = `${dirText}：限價單掛 ${entry}`;
-      detail = `止損 ${signal.stopLoss?.toFixed(2) ?? "—"}，止盈 ${signal.takeProfit?.toFixed(2) ?? "—"}。價格沒碰到 ${entry} 就是沒成交，不要追價。`;
+      title = `${dirText}：限價單已成交 ${entry}`;
+      detail = `止損 ${signal.stopLoss?.toFixed(2) ?? "—"}，止盈 ${signal.takeProfit?.toFixed(2) ?? "—"}。成交條件是已收盤K棒嚴格穿越 ${entry}。`;
       break;
     case "TP_HIT":
       tone = "bull";

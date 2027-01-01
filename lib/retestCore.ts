@@ -1,6 +1,7 @@
 import { Candle } from "./yahooFutures";
 import { getETInfo } from "./etTime";
 import { isUsMarketHoliday } from "./usMarketHolidays";
+import { limitOrderFilled } from "./fillEngine";
 
 // 回踩策略核心偵測邏輯 — 唯一的真相來源（Single Source of Truth）。
 //
@@ -29,6 +30,13 @@ import { isUsMarketHoliday } from "./usMarketHolidays";
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 export const MAX_TRACK_BARS = 48; // 追蹤上限4小時（5分鐘K棒數）
 
+// 成交模式：
+// - "limit"：突破收盤確認後，在參考水平掛限價；之後已收盤K棒必須嚴格穿越才算成交。
+//   不可用該根收盤是否回到區間內來事後刪單（那是偷看未來）。
+// - "nextOpen"：等回踩K棒收盤確認後，下一根開盤市價進場。
+// - "idealized"：舊版理想化規則（容忍度內即視為以參考價成交，並用收盤過濾假突破）。不可實現。
+export type FillMode = "limit" | "nextOpen" | "idealized";
+
 export interface RetestDetection {
   windowEnd: number; // Reference Candle觀察窗口結束的index
   refCandle: Candle | null;
@@ -54,7 +62,8 @@ export function detectFromOpen(
   openIdx: number,
   windowBars: number,
   retestZone: number,
-  retestZoneMode: "percent" | "points" = "percent"
+  retestZoneMode: "percent" | "points" = "percent",
+  fillMode: FillMode = "limit"
 ): RetestDetection {
   const windowEnd = openIdx + windowBars;
   const base: RetestDetection = {
@@ -120,12 +129,30 @@ export function detectFromOpen(
     const bar = candles[j];
     if (direction === "LONG") {
       if (bar.close < refHigh) closedBackThrough = true;
-      if (retestBarIdx === null && j > breakoutIdx && !closedBackThrough && bar.low <= refHigh + longTolerance) {
-        retestBarIdx = j;
+    } else if (bar.close > refLow) {
+      closedBackThrough = true;
+    }
+
+    if (retestBarIdx !== null || j <= breakoutIdx) continue;
+
+    if (fillMode === "limit") {
+      // 真實限價：只看這根已收盤K棒有沒有嚴格穿越參考價，不用收盤結果過濾。
+      const limitPrice = direction === "LONG" ? refHigh : refLow;
+      if (limitOrderFilled(direction, bar, limitPrice, true)) retestBarIdx = j;
+    } else if (fillMode === "nextOpen") {
+      // 收盤確認：這根必須碰到容忍區，且收盤沒有回到區間內。進場發生在下一根開盤。
+      if (direction === "LONG") {
+        if (bar.close < refHigh) break;
+        if (bar.low <= refHigh + longTolerance) retestBarIdx = j;
+      } else {
+        if (bar.close > refLow) break;
+        if (bar.high >= refLow - shortTolerance) retestBarIdx = j;
       }
     } else {
-      if (bar.close > refLow) closedBackThrough = true;
-      if (retestBarIdx === null && j > breakoutIdx && !closedBackThrough && bar.high >= refLow - shortTolerance) {
+      // 理想化（不可實現）：容忍度內就當成以參考價成交，並用收盤結果事後刪單。
+      if (direction === "LONG") {
+        if (!closedBackThrough && bar.low <= refHigh + longTolerance) retestBarIdx = j;
+      } else if (!closedBackThrough && bar.high >= refLow - shortTolerance) {
         retestBarIdx = j;
       }
     }
@@ -154,7 +181,7 @@ export function detectFromOpen(
 // 這裡是第二層防護，不衝突。
 //
 // 【國定假日修正】同樣排除 lib/usMarketHolidays.ts 列出的美股全天休市日期——
-// 這份清單目前只到2026年底，每年要記得更新。
+// 這份清單涵蓋2021–2027年，每年要記得更新。
 export function findTodayOpenIdx(candles: Candle[]): number {
   if (candles.length === 0) return -1;
   const lastInfo = getETInfo(candles[candles.length - 1].time);

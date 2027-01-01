@@ -27,7 +27,7 @@ export default function SettingsPage() {
       <section className="rounded-2xl border border-border bg-panel p-4 mb-3">
         <div className="text-sm font-semibold mb-1">交易設定與成本模型</div>
         <div className="text-xs text-subtext mb-3 leading-relaxed">
-          觀察窗口/回踩容忍度/止盈倍數這些參數，跟已經完成樣本外驗證的回測綁定在一起，暫不開放在這裡調整；手續費/滑價成本模型是估計值，正式使用前應該換成你自己帳戶的真實數字。完整的回測工具跟驗證結果在「回測」頁。
+          觀察窗口與止盈倍數跟回測頁綁定。回測預設用真實成交（限價須嚴格穿越、計手續費與滑價）。成本是估計值，正式使用前應換成你自己帳戶的真實數字。完整工具在「回測」頁。
         </div>
         <Link href="/backtest" className="text-xs text-bull inline-block">
           查看完整回測與驗證工具 →

@@ -1,9 +1,10 @@
 import { Candle } from "./yahooFutures";
 import { getETInfo } from "./etTime";
-import { roundTripCostPoints } from "./futuresCost";
+import { FillKind, resolveCostConfig, tradeCostPoints } from "./futuresCost";
 import { WEEKDAYS, MAX_TRACK_BARS } from "./retestCore";
 import { isUsMarketHoliday } from "./usMarketHolidays";
-import { RetestStrategyReport } from "./retestStrategyLab";
+import { simulateExit } from "./fillEngine";
+import { BacktestRunOptions, RetestStrategyReport } from "./retestStrategyLab";
 
 // 突破直接進場策略——完全獨立於回踩策略(retestStrategyLab.ts)的另一套邏輯。
 //
@@ -18,9 +19,9 @@ import { RetestStrategyReport } from "./retestStrategyLab";
 //
 // 【跟回踩策略的唯一差異】：Reference Candle選法、停損(參考區間對側)、停利
 // (可指定倍數)、4小時追蹤上限、手續費滑價成本，全部跟回踩策略同一套規則沒有改。
-// 唯一的差異是進場時間點——回踩策略等價格拉回到參考水平附近才進場，這裡是
-// 突破確認(收盤價站上/跌破參考高低點)的那一刻，用那根K棒的收盤價直接進場，
-// 完全不等回踩，這個策略裡根本沒有「回踩容忍度」這個概念。
+// 唯一的差異是進場時間點——回踩策略等價格回到參考水平才進場。突破確認只能在
+// 該根K棒收盤後才知道，所以真實成交是下一根開盤市價進場（含滑價），不能用
+// 確認當根的收盤價成交。
 
 export interface BreakoutTrade {
   symbol: string;
@@ -45,8 +46,11 @@ export function runBreakoutDirectBacktest(
   symbol: string,
   candles5m: Candle[],
   windowMinutes: 30 | 60 | 90 | 120,
-  tpMultiple: number
+  tpMultiple: number,
+  options: BacktestRunOptions = {}
 ): BreakoutTrade[] {
+  const cost = resolveCostConfig(options.cost);
+  const idealized = options.fillMode === "idealized";
   const trades: BreakoutTrade[] = [];
   const windowBars = windowMinutes / 5;
 
@@ -94,57 +98,73 @@ export function runBreakoutDirectBacktest(
     }
     if (breakoutIdx === null || !direction) continue;
 
-    // 進場：突破確認那根K棒的收盤價，完全不等回踩
-    const entryPrice = candles5m[breakoutIdx].close;
     const stopLoss = direction === "LONG" ? refLow : refHigh;
+    let entryIdx = breakoutIdx;
+    let entryPrice = candles5m[breakoutIdx].close;
+    if (!idealized) {
+      entryIdx = breakoutIdx + 1;
+      if (entryIdx >= candles5m.length) continue;
+      entryPrice = candles5m[entryIdx].open;
+    }
     const riskDistance = Math.abs(entryPrice - stopLoss);
     if (riskDistance <= 0) continue;
     const takeProfit =
       direction === "LONG" ? entryPrice + riskDistance * tpMultiple : entryPrice - riskDistance * tpMultiple;
+    if (!idealized) {
+      if (direction === "LONG" && (entryPrice >= takeProfit || entryPrice <= stopLoss)) continue;
+      if (direction === "SHORT" && (entryPrice <= takeProfit || entryPrice >= stopLoss)) continue;
+    }
 
     const trackEnd = Math.min(breakoutIdx + MAX_TRACK_BARS, candles5m.length);
     let result: BreakoutTrade["result"] = "TIMEEXIT";
-    let exitIndex = breakoutIdx;
-    let exitPrice = candles5m[breakoutIdx].close;
+    let exitIndex = entryIdx;
+    let exitPrice = candles5m[entryIdx].close;
 
-    for (let j = breakoutIdx + 1; j < trackEnd; j++) {
-      const bar = candles5m[j];
-      if (direction === "LONG") {
-        if (bar.low <= stopLoss) {
-          exitIndex = j;
-          exitPrice = stopLoss;
-          result = "LOSS";
-          break;
+    if (idealized) {
+      for (let j = breakoutIdx + 1; j < trackEnd; j++) {
+        const bar = candles5m[j];
+        if (direction === "LONG") {
+          if (bar.low <= stopLoss) {
+            exitIndex = j;
+            exitPrice = stopLoss;
+            result = "LOSS";
+            break;
+          }
+          if (bar.high >= takeProfit) {
+            exitIndex = j;
+            exitPrice = takeProfit;
+            result = "WIN";
+            break;
+          }
+        } else {
+          if (bar.high >= stopLoss) {
+            exitIndex = j;
+            exitPrice = stopLoss;
+            result = "LOSS";
+            break;
+          }
+          if (bar.low <= takeProfit) {
+            exitIndex = j;
+            exitPrice = takeProfit;
+            result = "WIN";
+            break;
+          }
         }
-        if (bar.high >= takeProfit) {
-          exitIndex = j;
-          exitPrice = takeProfit;
-          result = "WIN";
-          break;
-        }
-      } else {
-        if (bar.high >= stopLoss) {
-          exitIndex = j;
-          exitPrice = stopLoss;
-          result = "LOSS";
-          break;
-        }
-        if (bar.low <= takeProfit) {
-          exitIndex = j;
-          exitPrice = takeProfit;
-          result = "WIN";
-          break;
-        }
+        exitIndex = j;
+        exitPrice = bar.close;
       }
-      exitIndex = j;
-      exitPrice = bar.close;
+    } else {
+      const sim = simulateExit(candles5m, direction, stopLoss, takeProfit, entryIdx, trackEnd, false, true);
+      result = sim.result;
+      exitIndex = sim.exitIndex;
+      exitPrice = sim.exitPrice;
     }
 
-    const grossR =
-      direction === "LONG" ? (exitPrice - entryPrice) / riskDistance : (entryPrice - exitPrice) / riskDistance;
-    const costR = roundTripCostPoints() / riskDistance;
-    const rMultiple = grossR - costR;
-    const pointsGained = rMultiple * riskDistance;
+    const grossPoints = direction === "LONG" ? exitPrice - entryPrice : entryPrice - exitPrice;
+    const exitKind: FillKind = result === "WIN" ? "LIMIT" : "MARKET";
+    const costPoints = idealized ? tradeCostPoints("MARKET", "MARKET", cost) : tradeCostPoints("MARKET", exitKind, cost);
+    const pointsGained = grossPoints - costPoints;
+    const rMultiple = pointsGained / riskDistance;
 
     trades.push({
       symbol,
@@ -154,7 +174,7 @@ export function runBreakoutDirectBacktest(
       refLow,
       refVolume: refCandle.volume,
       breakoutTime: candles5m[breakoutIdx].time,
-      entryTime: candles5m[breakoutIdx].time,
+      entryTime: candles5m[entryIdx].time,
       exitTime: candles5m[exitIndex].time,
       entryPrice,
       stopLoss,
