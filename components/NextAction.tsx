@@ -64,7 +64,10 @@ export default function NextAction({ signal }: { signal: LiveSignal }) {
     case "DATA_STALE":
       tone = "warn";
       title = "資料太舊，先別下單";
-      detail = "畫面上的價格已經過時，請等資料更新，或對照你券商的即時價格。";
+      detail =
+        signal.dataAgeMinutes != null
+          ? `最新一根K棒是 ${Math.round(signal.dataAgeMinutes)} 分鐘前的（超過35分鐘就暫停判斷）。請等資料更新，或對照你券商的即時價格。`
+          : "抓不到K棒資料。請稍後再按右上角更新，或對照你券商的即時價格。";
       break;
     case "NO_SESSION_TODAY":
       title = signal.closedReason ? `今天${signal.closedReason}，不用看盤` : "今天沒有交易，不用看盤";

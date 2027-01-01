@@ -124,7 +124,9 @@ export function evaluateLiveSignal(
   const nowSec = Date.now() / 1000;
   const candles5m = candles5mRaw.length > 0 ? candles5mRaw.slice(0, -1) : candles5mRaw;
 
-  const freshness = checkDataFreshness(candles5m);
+  // 資料新鮮度要看「資料源最新的一根」，不是丟掉最後一根之後的那根——否則上面多丟的
+  // 那一根（5分鐘）會白白吃掉新鮮度額度（上限35分鐘），Yahoo延遲一大就誤判成資料太舊。
+  const freshness = checkDataFreshness(candles5mRaw);
   const base: LiveSignal = {
     symbol,
     state: "NO_SESSION_TODAY",
