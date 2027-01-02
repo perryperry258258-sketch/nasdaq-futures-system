@@ -1,0 +1,37 @@
+name: H1a paper trading
+
+on:
+  schedule:
+    # 美東 10:05 / 16:20 的 EDT 與 EST 對應 UTC；週末 cron 仍會觸發，工作本身會略過非交易時段並保持冪等。
+    - cron: "5 14 * * 1-5" # 10:05 EDT
+    - cron: "5 15 * * 1-5" # 10:05 EST
+    - cron: "20 20 * * 1-5" # 16:20 EDT
+    - cron: "20 21 * * 1-5" # 16:20 EST
+    - cron: "40 14 * * 1-5" # 10:40 EDT 補跑
+    - cron: "40 15 * * 1-5" # 10:40 EST 補跑
+    - cron: "50 20 * * 1-5" # 16:50 EDT 補跑
+    - cron: "50 21 * * 1-5" # 16:50 EST 補跑
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paper-h1a
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - name: Run H1a paper job
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx tsx scripts/run-paper-h1a.ts

@@ -89,6 +89,16 @@ export default function SettingsPage() {
       </details>
 
       <section className="rounded-2xl border border-border bg-panel p-4 mb-3">
+        <div className="text-sm font-semibold mb-2">H1a 紙上交易</div>
+        <div className="text-xs text-subtext mb-3 leading-relaxed">
+          伺服器端前瞻模擬，只記錄訊號與成交，不會連接券商或送出真實訂單。管理頁需要密碼。
+        </div>
+        <Link href="/admin" className="text-xs text-bull inline-block">
+          開啟管理頁 →
+        </Link>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-panel p-4 mb-3">
         <div className="text-sm font-semibold mb-2">關於本系統</div>
         <div className="text-sm text-subtext leading-relaxed break-words">
           本系統僅供交易決策參考，所有訊號與回測結果都可能出錯或失效，不構成投資建議，不保證獲利。請自行承擔交易風險。

@@ -7,8 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "tsx --test lib/fillEngine.test.ts lib/usMarketHolidays.test.ts lib/retestBacktest.test.ts",
-    "audit:backtest": "tsx scripts/reproduce-audit.ts"
+    "test": "tsx --test lib/fillEngine.test.ts lib/usMarketHolidays.test.ts lib/retestBacktest.test.ts lib/paperH1aEngine.test.ts",
+    "audit:backtest": "tsx scripts/reproduce-audit.ts",
+    "paper:h1a": "tsx scripts/run-paper-h1a.ts"
   },
   "dependencies": {
     "next": "14.2.35",
