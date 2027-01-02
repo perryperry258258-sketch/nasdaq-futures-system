@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "strategy": "H1a",
+  "mode": "paper",
+  "startEquity": 5000,
+  "cashMnq": 5000,
+  "cashNq": 5000,
+  "startedAt": "2027-01-02T02:11:00.030Z",
+  "startDate": "2027-01-01",
+  "lastRunAt": "2027-01-02T02:11:00.030Z",
+  "lastRunOk": true,
+  "lastError": null,
+  "lastProcessedDate": null,
+  "lastClosedBarTime": 1798754100,
+  "dataSource": "yahoo:NQ=F:5m:60d",
+  "processedDates": [],
+  "openPosition": null,
+  "closedTrades": [],
+  "skippedDays": [],
+  "equityCurve": [
+    {
+      "date": "2027-01-01",
+      "time": 1798855860,
+      "equityMnq": 5000,
+      "equityNq": 5000
+    }
+  ]
+}

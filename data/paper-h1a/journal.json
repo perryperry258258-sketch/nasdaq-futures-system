@@ -1,0 +1,28 @@
+[
+  {
+    "id": "equity:1798754100:5000",
+    "type": "equity",
+    "recordedAt": "2027-01-02T02:11:00.030Z",
+    "date": "2026-12-31",
+    "inputs": {},
+    "detail": {
+      "equityMnq": 5000,
+      "equityNq": 5000,
+      "closedTrades": 0,
+      "open": false
+    }
+  },
+  {
+    "id": "run:2027-01-02T02:11:00.030Z",
+    "type": "run",
+    "recordedAt": "2027-01-02T02:11:00.030Z",
+    "date": "2027-01-01",
+    "inputs": {},
+    "detail": {
+      "processedDays": 0,
+      "dataSource": "yahoo:NQ=F:5m:60d",
+      "ok": true,
+      "startDate": "2027-01-01"
+    }
+  }
+]
