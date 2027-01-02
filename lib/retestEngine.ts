@@ -2,6 +2,7 @@ import { Candle } from "./yahooFutures";
 import { detectFromOpen, findTodayOpenIdx, checkDataFreshness, WEEKDAYS, MAX_TRACK_BARS } from "./retestCore";
 import { getETInfo } from "./etTime";
 import { getUsMarketHolidayName } from "./usMarketHolidays";
+import { limitFillPrice, simulateExit } from "./fillEngine";
 
 // 即時訊號狀態機。
 //
@@ -42,8 +43,12 @@ import { getUsMarketHolidayName } from "./usMarketHolidays";
 // 不一致。現在迴圈只掃到trackEnd前一根（跟retestStrategyLab.ts完全一樣），時間到
 // 就用最後一根的收盤價當出場價（exitPrice），一樣跟回測的TIMEEXIT算法相同。
 // 平倉規則本身沒變（2026-09回測比較過「抱到收盤」，沒有比較好，維持4小時）。
+//
+// 【真實成交】訊號只在K棒收盤後才可執行。預設跟回測一樣：突破確認後在參考水平
+// 掛限價，之後已收盤K棒必須嚴格穿越才算成交；成交當根不可記止盈；同根同時碰到
+// 止盈止損一律算止損。
 
-const NQ_RETEST_TOLERANCE_POINTS = 5;
+const NQ_RETEST_TOLERANCE_POINTS = 5; // 限價模式不用容忍度；保留參數以相容偵測函式
 
 export type SignalState =
   | "DATA_STALE"
@@ -165,7 +170,7 @@ export function evaluateLiveSignal(
   }
 
   const windowBars = windowMinutes / 5;
-  const det = detectFromOpen(candles5m, openIdx, windowBars, NQ_RETEST_TOLERANCE_POINTS, "points");
+  const det = detectFromOpen(candles5m, openIdx, windowBars, NQ_RETEST_TOLERANCE_POINTS, "points", "limit");
 
   if (det.windowIncomplete) return { ...base, state: "SETUP" };
 
@@ -241,47 +246,29 @@ export function evaluateLiveSignal(
   }
 
   // 止盈止損只檢查到4小時追蹤窗口的最後一根（trackEnd前一根），跟回測完全一樣。
+  // 成交當根不可記止盈；同根同時碰到止盈與止損一律算止損。
   const trackLimit = Math.min(det.trackEnd, candles5m.length);
   const trackComplete = candles5m.length >= det.breakoutIdx + MAX_TRACK_BARS;
+  const fillBar = candles5m[det.retestBarIdx];
+  const filledEntry = det.direction ? limitFillPrice(det.direction, fillBar, entryPrice) : entryPrice;
   let state: SignalState = "RETEST_CONFIRMED";
   let exitPrice: number | null = null;
   let exitTime: number | null = null;
-  for (let j = det.retestBarIdx; j < trackLimit; j++) {
-    const bar = candles5m[j];
-    if (det.direction === "LONG") {
-      if (bar.low <= stopLoss) {
-        state = "SL_HIT";
-        exitPrice = stopLoss;
-        exitTime = bar.time;
-        break;
-      }
-      if (bar.high >= takeProfit!) {
-        state = "TP_HIT";
-        exitPrice = takeProfit!;
-        exitTime = bar.time;
-        break;
-      }
-    } else {
-      if (bar.high >= stopLoss) {
-        state = "SL_HIT";
-        exitPrice = stopLoss;
-        exitTime = bar.time;
-        break;
-      }
-      if (bar.low <= takeProfit!) {
-        state = "TP_HIT";
-        exitPrice = takeProfit!;
-        exitTime = bar.time;
-        break;
-      }
+  if (det.direction && takeProfit != null) {
+    const sim = simulateExit(candles5m, det.direction, stopLoss, takeProfit, det.retestBarIdx, trackLimit, true, true);
+    if (sim.result === "LOSS") {
+      state = "SL_HIT";
+      exitPrice = sim.exitPrice;
+      exitTime = candles5m[sim.exitIndex].time;
+    } else if (sim.result === "WIN") {
+      state = "TP_HIT";
+      exitPrice = sim.exitPrice;
+      exitTime = candles5m[sim.exitIndex].time;
+    } else if (trackComplete) {
+      state = "EXPIRED";
+      exitPrice = sim.exitPrice;
+      exitTime = candles5m[sim.exitIndex].time;
     }
-  }
-  if (state === "RETEST_CONFIRMED" && trackComplete) {
-    // 4小時到了還沒碰到止盈止損：用追蹤窗口最後一根的收盤價出場（跟回測TIMEEXIT一樣）
-    const lastBar = candles5m[trackLimit - 1];
-    state = "EXPIRED";
-    exitPrice = lastBar.close;
-    exitTime = lastBar.time;
   }
 
   return {
@@ -294,7 +281,7 @@ export function evaluateLiveSignal(
     refVolume: det.refCandle?.volume ?? null,
     breakoutTime: candles5m[det.breakoutIdx].time,
     retestTime: candles5m[det.retestBarIdx].time,
-    entryPrice,
+    entryPrice: filledEntry,
     stopLoss,
     takeProfit,
     riskDistance,

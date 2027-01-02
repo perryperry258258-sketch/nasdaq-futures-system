@@ -8,10 +8,8 @@ import { loadSignalRecords } from "@/lib/signalLog";
 // 不用自己在進度流程跟數值明細之間拼湊。
 //
 // 純顯示層，不改任何交易判斷。【誠實揭露】
-// - 進場價是參考K棒的邊緣（乾淨水平）。系統判定回踩是看價格有沒有來到「邊緣±5點」內，
-//   但你掛的限價單只有「價格真的碰到進場價」才會成交——差1~5點沒碰到就不會成交。
-//   2021~2026年5年回測，把「必須真的碰到」當成交條件，結果沒有比較差（見回報說明），
-//   所以這張卡的規則是：沒碰到就算沒進場，不追價。
+// - 進場價是參考K棒的邊緣（乾淨水平）。限價單必須價格嚴格穿越進場價才算成交；
+//   只靠近但沒穿越就不算成交，不追價。訊號只在5分K收盤後才可執行。
 // - 口數計算沒包含手續費與滑價，實際虧損會比顯示的稍多。
 // - NQ一點20美元，MNQ一點2美元。
 
@@ -131,8 +129,8 @@ export default function OrderCard({ signal }: { signal: LiveSignal }) {
 
   const cancelLevel = signal.entryPrice;
   const cancelRule = isLong
-    ? `5分K收盤跌回 ${cancelLevel.toFixed(2)} 以下 → 取消限價單，不追`
-    : `5分K收盤漲回 ${cancelLevel.toFixed(2)} 以上 → 取消限價單，不追`;
+    ? `限價須價格嚴格跌破 ${cancelLevel.toFixed(2)} 才成交。若該根已穿越，即使收盤回到區間內也視為已成交。`
+    : `限價須價格嚴格漲破 ${cancelLevel.toFixed(2)} 才成交。若該根已穿越，即使收盤回到區間內也視為已成交。`;
 
   return (
     <div className="rounded-2xl border border-info/40 bg-info/10 p-4 mb-3">
@@ -162,8 +160,8 @@ export default function OrderCard({ signal }: { signal: LiveSignal }) {
 
       <div className="text-xs leading-relaxed mb-3 rounded-xl bg-panel2 p-3">
         {signal.state === "WAIT_RETEST"
-          ? "已突破，等回踩。可以先掛限價單。"
-          : "系統判定已回踩。限價單只有價格真的碰到進場價才算成交，沒碰到就是沒進場，不要追價。"}
+          ? "已突破，等回踩。可以先掛限價單；價格必須嚴格穿越進場價才算成交。"
+          : "系統判定限價已成交（已收盤K棒嚴格穿越進場價）。不要追價。"}
         <div className="mt-1.5 text-warn">{cancelRule}</div>
       </div>
 
