@@ -24,5 +24,18 @@
       "ok": true,
       "startDate": "2027-01-01"
     }
+  },
+  {
+    "id": "run:2027-01-02T02:11:09.620Z",
+    "type": "run",
+    "recordedAt": "2027-01-02T02:11:09.620Z",
+    "date": "2027-01-01",
+    "inputs": {},
+    "detail": {
+      "processedDays": 0,
+      "dataSource": "yahoo:NQ=F:5m:60d",
+      "ok": true,
+      "startDate": "2027-01-01"
+    }
   }
 ]
